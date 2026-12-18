@@ -46,6 +46,7 @@ class BudgetDatabase(context: Context) : SQLiteOpenHelper(
             )""".trimIndent(),
         )
         db.execSQL("CREATE INDEX index_budget_line_item_bucket ON budget_line_item(bucket_id, sort_order)")
+        createNetWorthTable(db)
         seedSampleBudget(db)
     }
 
@@ -64,6 +65,32 @@ class BudgetDatabase(context: Context) : SQLiteOpenHelper(
             db.execSQL("ALTER TABLE $TABLE_LINE_ITEM ADD COLUMN bank_id TEXT REFERENCES $TABLE_BANK(id) ON DELETE SET NULL")
             migrateLegacyAccountsToBanks(db)
         }
+        if (oldVersion < 4) createNetWorthTable(db, includeScheduleColumns = false)
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE $TABLE_NETWORTH_ASSET ADD COLUMN start_date TEXT")
+            db.execSQL("ALTER TABLE $TABLE_NETWORTH_ASSET ADD COLUMN tenure_months INTEGER")
+            db.execSQL("ALTER TABLE $TABLE_NETWORTH_ASSET ADD COLUMN monthly_contribution_paise INTEGER")
+        }
+    }
+
+    private fun createNetWorthTable(db: SQLiteDatabase, includeScheduleColumns: Boolean = true) {
+        val scheduleColumns = if (includeScheduleColumns) """
+                start_date TEXT,
+                tenure_months INTEGER CHECK (tenure_months IS NULL OR tenure_months BETWEEN 1 AND 600),
+                monthly_contribution_paise INTEGER CHECK (monthly_contribution_paise IS NULL OR monthly_contribution_paise >= 0),
+        """.trimIndent() else ""
+        db.execSQL(
+            """CREATE TABLE networth_asset (
+                id TEXT PRIMARY KEY NOT NULL,
+                category TEXT NOT NULL CHECK (category IN ('fixed_deposits','recurring_deposits','mutual_funds','stocks_etfs','others')),
+                name TEXT NOT NULL,
+                purpose TEXT NOT NULL DEFAULT '',
+                amount_paise INTEGER NOT NULL CHECK (amount_paise >= 0),
+                $scheduleColumns
+                sort_order INTEGER NOT NULL
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX index_networth_asset_category ON networth_asset(category, sort_order)")
     }
 
     private fun createIncomeSourceTable(db: SQLiteDatabase, includeBankColumn: Boolean) {
@@ -241,9 +268,10 @@ class BudgetDatabase(context: Context) : SQLiteOpenHelper(
         const val TABLE_BANK = "budget_bank"
         const val TABLE_BUCKET = "budget_bucket"
         const val TABLE_LINE_ITEM = "budget_line_item"
+        const val TABLE_NETWORTH_ASSET = "networth_asset"
         const val SETTINGS_ID = 1
         const val SAMPLE_MONTHLY_INCOME_PAISE = 5_000_000L
         private const val DATABASE_NAME = "fin_tracker_budget.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 5
     }
 }
